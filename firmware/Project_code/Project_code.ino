@@ -60,7 +60,7 @@ unsigned long lastSensorRead = 0;
 
 // ==================== Camera Initialization (Higher FPS) ====================
 void initCamera() {
-  camera_config_t config;
+  camera_config_t config = {};   // zero the fields we do not set (fb_location, grab_mode, ...): they were stack garbage
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
   config.pin_d0 = Y2_GPIO_NUM;
@@ -75,8 +75,8 @@ void initCamera() {
   config.pin_pclk = PCLK_GPIO_NUM;
   config.pin_vsync = VSYNC_GPIO_NUM;
   config.pin_href = HREF_GPIO_NUM;
-  config.pin_sscb_sda = SIOD_GPIO_NUM;
-  config.pin_sscb_scl = SIOC_GPIO_NUM;
+  config.pin_sccb_sda = SIOD_GPIO_NUM;
+  config.pin_sccb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn = PWDN_GPIO_NUM;
   config.pin_reset = RESET_GPIO_NUM;
   config.xclk_freq_hz = 20000000;
@@ -135,8 +135,13 @@ static esp_err_t stream_handler(httpd_req_t *req) {
       }
     }
 
-    if (fb) esp_camera_fb_return(fb);
-    if (_jpg_buf && fb == NULL) free(_jpg_buf);
+    if (fb) {                       // the JPEG came straight from the camera: hand the buffer back, do not free it
+      esp_camera_fb_return(fb);
+      fb = NULL;
+    } else if (_jpg_buf) {          // we converted it with frame2jpg, so we own it
+      free(_jpg_buf);
+    }
+    _jpg_buf = NULL;                // never carry a stale pointer into the next frame
     if (res != ESP_OK) break;
     delay(1);
   }
@@ -327,8 +332,8 @@ String getHTML() {
         fetch('/api/sensors')
             .then(r => r.json())
             .then(data => {
-                document.getElementById('temp').innerHTML = data.temp + "°C";
-                document.getElementById('hum').innerHTML = data.hum + "%";
+                document.getElementById('temp').innerHTML = data.temp === null ? "--" : data.temp + "°C";
+                document.getElementById('hum').innerHTML = data.hum === null ? "--" : data.hum + "%";
                 document.getElementById('light').innerHTML = data.light;
                 document.getElementById('rain').innerHTML = data.rain ? "🌧 WET" : "☀️ DRY";
                 const motionElem = document.getElementById('motion');
@@ -414,7 +419,9 @@ String getHTML() {
 // ==================== API Endpoints ====================
 void setupAPI() {
   server.on("/api/sensors", HTTP_GET, []() {
-    String json = "{\"temp\":" + String(temperature) + ",\"hum\":" + String(humidity) +
+    // a failed DHT11 read is NaN; "nan" is not JSON and would stop the whole dashboard, motion included
+    String json = "{\"temp\":" + (isnan(temperature) ? String("null") : String(temperature, 1)) +
+                  ",\"hum\":" + (isnan(humidity) ? String("null") : String(humidity, 0)) +
                   ",\"light\":" + String(lightValue) + ",\"rain\":" + String(rainDetected ? 1 : 0) +
                   ",\"motion\":" + String(motionDetected ? 1 : 0) + "}";
     server.send(200, "application/json", json);
