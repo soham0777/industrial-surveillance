@@ -1,176 +1,132 @@
 <div align="center">
 
-# 🚀 IoT-Based Industrial Security System
+# 🛡️ IoT Industrial Security System
 
-**ESP32-S3 CAM · Real-Time Monitoring · 360° Surveillance**
+**One ESP32-S3 camera on a 360° servo, four sensors, a buzzer, and a browser dashboard: a security post for under ₹3,000.**
 
-[![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-Open-00b8d4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://soham0777.github.io/industrial-surveillance/)
+[![Project site](https://img.shields.io/badge/Project_site-Open-00b8d4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://soham0777.github.io/industrial-surveillance/)
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-CAM-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
-![Arduino](https://img.shields.io/badge/Arduino-IDE-00979D?style=for-the-badge&logo=arduino&logoColor=white)
-![Cost](https://img.shields.io/badge/Cost-under_%E2%82%B93000-success?style=for-the-badge)
+![Arduino](https://img.shields.io/badge/Arduino-C++-00979D?style=for-the-badge&logo=arduino&logoColor=white)
+![Cost](https://img.shields.io/badge/Cost-under_₹3000-success?style=for-the-badge)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
 
-[📄 Project Report](1%20Project%20Report%20CE.pdf) · [🌐 Live Dashboard](https://soham0777.github.io/industrial-surveillance/) · [💻 Firmware](Project_code.ino)
+<img src="docs/media/alarm_simulation.gif" width="95%" alt="Top-down animation: the camera's view cone sweeps around the room while a person walks through the PIR zone; the alarm turns on at the PIR trigger and stays on for at least five seconds"/>
+
+<sub>The firmware's alarm rule, animated (<a href="simulation/alarm_sim.py"><code>simulation/alarm_sim.py</code></a>). Room, intruder path, PIR range and pan speed are assumptions.</sub>
+
+[📄 Project report](docs/Project_Report.pdf) · [🌐 Project site](https://soham0777.github.io/industrial-surveillance/) · [💻 Firmware](firmware/Project_code/Project_code.ino)
 
 </div>
 
 ---
 
+## 🧭 At a glance
 
-## 📌 Project Title
-**IoT-Enabled Industrial Security System using ESP32-S3 CAM with Real-Time Monitoring and 360° Surveillance**
+| | |
+|---|---|
+| **Sees** | OV-series camera on the ESP32-S3, HVGA (480×320) MJPEG stream on port 81 |
+| **Senses** | PIR motion, DHT11 temperature and humidity, LDR light level, rain sensor |
+| **Moves** | Continuous-rotation servo that pans the camera through 360°, automatically or by hand |
+| **Warns** | Red LED and buzzer on motion; blue LED when the system is online |
+| **Talks** | Dashboard at `http://<device-ip>/` and a small REST API on port 80 |
+| **Measured** (project report) | about 15 FPS video, about 200 ms latency, motion alarm in under 0.5 s, about 30 m Wi-Fi range |
 
----
+## 🏗️ Architecture
 
-## 📖 Abstract
-Industrial security is a major concern due to increasing risks such as theft, unauthorized access, and environmental damage. Traditional CCTV systems are expensive and lack real-time monitoring and remote control capabilities.
+```mermaid
+flowchart LR
+    subgraph Sensors
+        PIR[PIR motion<br/>GPIO 4]
+        DHT[DHT11<br/>GPIO 1]
+        LDR[LDR<br/>GPIO 2]
+        RAIN[Rain sensor<br/>GPIO 3]
+    end
+    CAM[Camera] -->|MJPEG| S81[":81 /stream"]
+    PIR -->|every 10 ms| AL{checkMotion}
+    AL --> BZ[Buzzer GPIO 6<br/>Red LED GPIO 8]
+    DHT & LDR & RAIN -->|every 2 s| API[":80 /api/sensors"]
+    AL --> API
+    API --> UI[Browser dashboard]
+    S81 --> UI
+    UI -->|/api/manual /api/auto_pan /api/speed| SERVO[360° servo GPIO 5]
+    UI -->|/api/led /api/buzzer| BZ
+```
 
-This project presents a low-cost IoT-based surveillance system using the ESP32-S3 CAM. It integrates multiple sensors including PIR, DHT11, LDR, and a rain sensor to monitor both security and environmental conditions. A 360° servo-mounted camera ensures complete area coverage. The system provides live video streaming, real-time data monitoring, and remote control through a web-based dashboard.
+## ⚙️ How it works
 
----
+**Alarm.** `checkMotion()` runs every loop (about every 10 ms). When the PIR output goes high, the red LED and buzzer turn on at once. They turn off only when the PIR is low **and** at least 5 seconds have passed since that first trigger, so a brief movement still gives a full warning.
 
-## 🎯 Objectives
-- Real-time industrial surveillance
-- Remote monitoring using web interface
-- Integration of environmental sensors
-- 360° camera coverage
-- Low-cost and scalable solution
+**Patrol.** At boot the servo swings left and right as a self-test, then auto-pans at speed 95 (90 = stop, higher = right, lower = left). The dashboard can stop it, steer it by hand (70 left, 110 right) or change the patrol speed.
 
----
+**Offline mode.** The system waits 20 s for Wi-Fi. If the network is not there, it keeps patrolling and the local alarm keeps working; only the dashboard and stream are unavailable.
 
-## ⚙️ System Architecture
+## 🔬 What the simulation shows
 
-### 🔹 Hardware Components
-- ESP32-S3 CAM
-- PIR Motion Sensor
-- DHT11 (Temperature & Humidity Sensor)
-- LDR (Light Sensor)
-- Rain Sensor
-- Continuous Servo Motor (360°)
-- Buzzer & LED
+[`simulation/alarm_sim.py`](simulation/alarm_sim.py) runs `checkMotion()` line for line against a person walking through the room:
 
-### 🔹 Software Components
-- Arduino IDE
-- ESP32 Libraries
-- Embedded Web Server
-- HTML, CSS, JavaScript
-- REST API
+- The alarm turns on within one loop of the PIR trigger and holds for at least 5 s.
+- **The camera does not turn toward the motion.** The PIR is fixed while the camera keeps sweeping, so at the moment of the alarm the camera may face the other way. Pointing the camera at the PIR zone on an alarm is the obvious next feature.
 
----
+```bash
+pip install numpy matplotlib pillow
+python simulation/alarm_sim.py --check   # tests the 5-second alarm rule
+python simulation/alarm_sim.py           # writes docs/media/alarm_simulation.gif
+```
 
-## 🧠 Methodology
+## 📡 API
 
-1. System initialization on power ON  
-2. ESP32 connects to Wi-Fi  
-3. Camera starts live streaming  
-4. Sensors collect environmental data  
-5. Data is updated on web dashboard  
-6. Motion detection triggers alert system  
-7. Servo rotates for 360° monitoring  
+| Endpoint | What it does |
+|---|---|
+| `GET /api/sensors` | `{"temp":…, "hum":…, "light":…, "rain":0/1, "motion":0/1}` |
+| `GET /api/manual?dir=left\|right\|stop` | manual pan (turns auto-pan off) |
+| `GET /api/auto_pan?state=1\|0` | auto-pan on or off |
+| `GET /api/speed?value=95` | patrol speed (90 = stop) |
+| `GET /api/led?blue=1&red=0` | LEDs |
+| `GET /api/buzzer?state=0\|1` | buzzer |
+| `GET :81/stream` | MJPEG video |
 
----
+> ⚠️ The API has no login, so anyone on the same network can move the camera or silence the buzzer. Keep it on a private network, or add a token check before using it anywhere shared.
 
-## 🌐 Key Features
+## 🔩 Hardware
 
-- 📹 Live video streaming (~15 FPS)
-- ⚡ Fast motion detection (<0.5 sec)
-- 🌡️ Real-time sensor monitoring
-- 🔄 360° camera rotation
-- 🌍 Remote access via browser
-- 🔔 Alert system (Buzzer + LED)
-- 💰 Cost-effective (< ₹3000)
+| Part | Pin |
+|---|---|
+| ESP32-S3 camera board (camera pins in the sketch) | – |
+| PIR motion sensor | GPIO 4 |
+| DHT11 temperature and humidity | GPIO 1 |
+| LDR light sensor | GPIO 2 (analog) |
+| Rain sensor (LOW = rain) | GPIO 3 |
+| Continuous-rotation servo | GPIO 5 |
+| Buzzer | GPIO 6 |
+| Blue LED (online) / red LED (alarm) | GPIO 7 / GPIO 8 |
 
----
+## 🚀 Build and run
 
-## 🖥️ Web Dashboard
+1. Open [`firmware/Project_code/Project_code.ino`](firmware/Project_code/Project_code.ino) in the Arduino IDE with the ESP32 board package.
+2. Install **DHT sensor library** (Adafruit) and **ESP32Servo**.
+3. Set your Wi-Fi network at the top of the sketch.
+4. Board: your ESP32-S3 camera board, PSRAM enabled. Upload, then open the Serial Monitor at 115200 baud for the IP address.
+5. Browse to `http://<device-ip>/`.
 
-- Live video feed  
-- Temperature & humidity display  
-- Light intensity monitoring  
-- Rain detection status  
-- Manual camera control (Left/Right/Stop)  
-- Auto-pan functionality  
-- Speed control  
-- LED and buzzer control  
+## 📁 Repository layout
 
----
+```
+industrial-surveillance/
+├── firmware/Project_code/Project_code.ino   ← ESP32-S3 sketch: camera, sensors, alarm, servo, web server
+├── simulation/alarm_sim.py                  ← alarm-logic animation and self-check
+├── docs/
+│   ├── Project_Report.pdf                   ← full project report
+│   └── media/                               ← animation
+└── index.html                               ← project site (GitHub Pages)
+```
 
-## 🔄 Code Implementation
+## 🔮 Next steps
 
-### 🔹 Core Modules
-- Camera Initialization  
-- Wi-Fi Connection  
-- Web Server Setup  
-- Sensor Data Handling  
-- Servo Control Logic  
-- API Handling  
+- Turn the camera toward the PIR zone when the alarm fires
+- Add a token to the API
+- Push alerts to a phone; record a clip on each alarm
+- Solar power and a second camera
 
-### 🔹 System Functionalities
-- REST API Communication  
-- Real-time Data Updates  
-- MJPEG Video Streaming  
-- Manual + Automatic Servo Control  
+## 👨‍💻 Team
 
----
-
-## 📊 Results and Performance
-
-### 🔍 Observations
-- Live video streaming achieved (~15 FPS)
-- Real-time sensor updates
-- Smooth servo operation
-- Quick response to motion detection
-
-### 📈 Performance Metrics
-- Latency: ~200 ms  
-- Detection Time: < 0.5 sec  
-- Range: ~30 meters  
-- Stable continuous operation  
-
-### ✅ Functional Testing
-- Motion Detection → Working  
-- Rain Detection → Working  
-- Light Detection → Working  
-- Manual Control → Working  
-
----
-
-## 🏁 Conclusion
-This project successfully demonstrates a low-cost smart surveillance system integrating camera, sensors, and remote control. It provides real-time monitoring, environmental tracking, and instant alerts.
-
-The system is reliable, easy to deploy, and suitable for industries, warehouses, farms, and smart homes.
-
----
-
-## 🔮 Future Scope
-
-- 📱 Mobile Application Development  
-- ☁️ Cloud Integration (Firebase, AWS)  
-- 🤖 AI-Based Object Detection  
-- ☀️ Solar-Powered System  
-- 📷 Multi-Camera Setup  
-
----
-
-## 📚 References
-
-1. ESP32 Technical Reference Manual  
-2. MQTT Protocol Documentation  
-3. IoT Research Papers  
-4. ESP32 Camera Web Server (GitHub)  
-5. DHT Sensor Library Documentation  
-
----
-
-## 👨‍💻 Author
-**Soham Prabhakar Kadu**  
-B.Tech (CSE - AIML)  
-Sanjivani University, Kopargaon  
-
----
-
-## 👩‍🏫 Guide
-**Dr. Monika Arya**  
-Department of CSE (AIML)  
-Sanjivani University  
-
----
+**Soham Prabhakar Kadu**, B.Tech CSE (AI & ML), Sanjivani University, Kopargaon. Guide: **Dr. Monika Arya**, Department of CSE (AI & ML), Sanjivani University.

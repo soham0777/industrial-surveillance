@@ -527,7 +527,7 @@ void testServo() {
 void setup() {
   Serial.begin(115200);
   delay(1000);
-  Serial.println("\nStarting FarmGuard Pro...");
+  Serial.println("\nStarting Industrial Surveillance System...");
 
   pinMode(DHTPIN, INPUT);
   pinMode(LDRPIN, INPUT);
@@ -554,19 +554,23 @@ void setup() {
   initCamera();
 
   WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) {
+  // Give Wi-Fi 20 s, then carry on: the PIR alarm and auto-pan must work even with no network
+  unsigned long wifiStart = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 20000) {
     delay(500);
     Serial.print(".");
   }
-  Serial.println("\nWiFi connected");
-  Serial.print("IP: ");
-  Serial.println(WiFi.localIP());
-
-  startCameraServer();
-  setupAPI();
-
-  digitalWrite(LED_BLUE, HIGH);
-  Serial.println("System ready – open browser to http://" + WiFi.localIP().toString());
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("\nWiFi connected");
+    Serial.print("IP: ");
+    Serial.println(WiFi.localIP());
+    startCameraServer();
+    setupAPI();
+    digitalWrite(LED_BLUE, HIGH);
+    Serial.println("System ready – open browser to http://" + WiFi.localIP().toString());
+  } else {
+    Serial.println("\nWiFi not found: running offline (local PIR alarm and auto-pan only)");
+  }
   Serial.println("Servo auto-pan active (speed adjustable via web)");
 }
 
@@ -577,6 +581,6 @@ void loop() {
     readSensors();
   }
   checkMotion();
-  server.handleClient();
+  if (WiFi.status() == WL_CONNECTED) server.handleClient();
   delay(10);
 }
